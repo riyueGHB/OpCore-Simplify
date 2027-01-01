@@ -8,6 +8,11 @@ class PatchInfo:
 
 patches = [
     PatchInfo(
+        name="ALIB",
+        description="Fix missing return values in AMD ALIB power and thermal management methods",
+        function_name="fix_amd_alib"
+    ),
+    PatchInfo(
         name="ALS",
         description="Fake or enable Ambient Light Sensor device for storing the current brightness/auto-brightness level",
         function_name="ambient_light_sensor"
@@ -16,11 +21,6 @@ patches = [
         name="APIC",
         description="Avoid kernel panic by pointing the first CPU entry to an active CPU on HEDT systems",
         function_name="fix_apic_processor_id"
-    ),
-    PatchInfo(
-        name="BATP",
-        description="Enables displaying the battery percentage on laptops",
-        function_name="battery_status_patch"
     ),
     PatchInfo(
         name="BUS0",
@@ -34,7 +34,7 @@ patches = [
     ),
     PatchInfo(
         name="Disable Devices",
-        description="Disable unsupported PCI devices such as the GPU, Wi-Fi card, and SD card reader",
+        description="Disable unsupported GPUs",
         function_name="disable_unsupported_device"
     ),
     PatchInfo(

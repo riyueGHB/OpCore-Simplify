@@ -98,7 +98,7 @@ class ACPIGuru:
                 hex_num = hex(starting_number).replace("0x","").upper()
                 name = base_name[:-1*len(hex_num)]+hex_num
             # Check if the name exists
-            if not len(self.acpi.get_device_paths(parent_path.rstrip(".")+"."+name)) and not name in used_names:
+            if name not in used_names and (parent_path is None or not self.acpi.get_device_paths(parent_path.rstrip(".")+"."+name)):
                 return (name,starting_number)
             # Increment the starting number
             starting_number += 1
@@ -562,15 +562,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "CpuPlugA", 0x00003000)
         #self.u.grab("Press [enter] to return...")
         #return
 
-            return {
-                "Add": [
-                    {
-                        "Comment": ssdt_name + ".aml",
-                        "Enabled": self.write_ssdt(ssdt_name, ssdt),
-                        "Path": ssdt_name + ".aml"
-                    }
-                ]
-            }
+            return self.add_ssdt(ssdt_name, ssdt)
 
     def list_irqs(self):
         # Walks the DSDT keeping track of the current device and
@@ -954,16 +946,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "HPET", 0x00000000)
     }
 }"""
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-            "Patch": patches
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content, patches)
 
     def fix_system_clock_awac(self):
         #if not self.ensure_dsdt():
@@ -1215,17 +1198,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "RTCAWAC", 0x00000000)
         #self.patch_warn()
         #self.u.grab("Press [enter] to return...")
         
-        if self.write_ssdt(ssdt_name, ssdt):
-            return {
-                "Add": [
-                    {
-                        "Comment": ssdt_name + ".aml",
-                        "Enabled": self.write_ssdt(ssdt_name, ssdt),
-                        "Path": ssdt_name + ".aml"
-                    }
-                ],
-                "Patch": awac_dict.get("patches",[])+rtc_dict.get("patches",[])
-            }
+        return self.add_ssdt(ssdt_name, ssdt, awac_dict.get("patches",[])+rtc_dict.get("patches",[]))
 
     def fake_embedded_controller(self):
         ssdt_name = "SSDT-EC"
@@ -1440,16 +1413,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "EC", 0x00001000)
         #self.patch_warn()
         #self.u.grab("Press [enter] to return...")
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-            "Patch": patches
-        }
+        return self.add_ssdt(ssdt_name, ssdt, patches)
 
     def get_data(self, data, pad_to=0):
         if sys.version_info >= (3, 0):
@@ -1482,6 +1446,25 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "EC", 0x00001000)
             os.remove(dsl_path)
         
         return os.path.exists(aml_path)
+
+    def add_ssdt(self, ssdt_name, ssdt_content, patches=None):
+        if not self.write_ssdt(ssdt_name, ssdt_content):
+            print("Could not compile {}.aml".format(ssdt_name))
+            return
+
+        results = {
+            "Add": [
+                {
+                    "Comment": ssdt_name + ".aml",
+                    "Enabled": True,
+                    "Path": ssdt_name + ".aml"
+                }
+            ]
+        }
+        if patches is not None:
+            results["Patch"] = patches
+
+        return results
 
     def apply_acpi_patches(self, acpi_patches):
         return [
@@ -1535,15 +1518,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "IMEI", 0x00000000)
         imei_device = self.acpi.get_device_paths_with_hid("0x00160000", self.dsdt)
 
         if not imei_device:
-            return {
-                "Add": [
-                    {
-                        "Comment": ssdt_name + ".aml",
-                        "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                        "Path": ssdt_name + ".aml"
-                    }
-                ]
-            }
+            return self.add_ssdt(ssdt_name, ssdt_content)
 
     def add_memory_controller_device(self):
         if not self.lpc_bus_device:
@@ -1583,15 +1558,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "MCHC", 0)
         pci_bus_device = ".".join(self.lpc_bus_device.split(".")[:2])
         ssdt_content = ssdt_content.replace("[[PCIName]]", pci_bus_device)
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ]
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content)
 
     def add_system_management_bus_device(self):
         if not self.lpc_bus_device:
@@ -1632,15 +1599,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "[[SMBUSName]]", 0)
     }
 }""".replace("[[SMBUSName]]", smbus_device_name).replace("[[SMBUSDevice]]", smbus_device_path)
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ]
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content)
 
     def add_usb_power_properties(self):
         ssdt_name = "SSDT-USBX"
@@ -1711,15 +1670,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "USBX", 0x00001000)
         if usb_power_properties:
             ssdt_content = ssdt_content.replace("[[USBX_PROPS]]", ",".join("\n                    \"{}\",\n                    {}".format(key, usb_power_properties[key]) for key in usb_power_properties))
             
-            return {
-                "Add": [
-                    {
-                        "Comment": ssdt_name + ".aml",
-                        "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                        "Path": ssdt_name + ".aml"
-                    }
-                ]
-            }
+            return self.add_ssdt(ssdt_name, ssdt_content)
 
     def ambient_light_sensor(self):
         ssdt_name = "SSDT-ALS0"
@@ -1803,16 +1754,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "[[ALSName]]", 0x00000000)
     .replace("[[STAType]]", sta.get("sta_type","MethodObj")) \
     .replace("[[XSTA]]", "{}.XSTA{}".format(als_device," ()" if sta.get("sta_type","MethodObj") == "MethodObj" else "") if sta else "0x0F")
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-            "Patch": patches
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content, patches)
     
     def findall_power_resource_blocks(self, table_lines):
         power_resource_blocks = []
@@ -1845,6 +1787,126 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "[[ALSName]]", 0x00000000)
                 return True
         return False
 
+    def add_missing_pci_bridges(self, device_properties):
+        targets = {}
+
+        def add_target(device_type, device_name, device_props):
+            pci_path = device_props.get("PCI Path")
+            if device_props.get("ACPI Path") or pci_path not in device_properties:
+                return
+
+            acpi_name = "DEV0"
+            if device_type.endswith("GPU"):
+                acpi_name = "GFX0"
+            elif device_type == "Network":
+                acpi_name = "WLAN" if device_props.get("Device ID") in pci_data.WirelessCardIDs else "ETH0"
+            elif device_type == "Storage Controllers" and ("NVMe" in device_name or "NVM Express" in device_name):
+                acpi_name = "NVME"
+
+            targets[pci_path] = acpi_name
+
+        for device_type in ("GPU", "Network", "Storage Controllers", "System Devices", "Sound"):
+            for device_name, device_props in self.hardware_report.get(device_type, {}).items():
+                add_target(device_type, device_name, device_props)
+
+        for device_name, device_props in self.disabled_devices.items():
+            add_target(device_name.split(":")[0], device_name, device_props)
+
+        if not targets:
+            return
+
+        tables = [self.dsdt["raw"]]
+        tables.extend(table["raw"] for table in self.acpi.acpi_tables.values() if table["signature"] == b"SSDT")
+        try:
+            bridges, names, conditional = self.acpi_scope.resolve_pci_paths(
+                tables, targets, self.hardware_report.get("System Devices", {}).values())
+        except (acpi_scope.UnsupportedScopeError, RecursionError) as error:
+            print("Could not resolve PCI bridges: {}".format(error))
+            return
+
+        if not bridges:
+            return
+
+        ssdt_name = "SSDT-Bridge"
+        external_devices = []
+
+        def add_devices(parent, devices):
+            devices_content = ""
+            used_names = names.get(parent, set())
+            for address, (base_name, children) in devices.items():
+                device_name = self.get_unique_device(None, base_name, -1, used_names)[0]
+                used_names.add(device_name)
+                existing_device, conflicts = conditional.get((parent, address), (None, ()))
+
+                device_content = """
+        Device ([[DeviceName]])
+        {
+            Name (_ADR, [[Address]])""".replace("[[DeviceName]]", device_name).replace("[[Address]]", "0x{:08X}".format(address))
+                if parent in bridges and not existing_device:
+                    device_content += """
+            Method (_STA, 0, NotSerialized)
+            {
+                If (_OSI ("Darwin"))
+                {
+                    Return (0x0F)
+                }
+                Return (Zero)
+            }"""
+                if children:
+                    device_content += add_devices(parent + (device_name.encode(),), children)
+                device_content += """
+        }"""
+
+                if existing_device:
+                    condition = '_OSI ("Darwin")'
+                    for conflict in conflicts:
+                        conflict_path = self.acpi_scope.format_acpi_path(conflict)
+                        external_devices.append(conflict_path)
+                        condition += " && !CondRefOf ({})".format(conflict_path)
+
+                    device_path = self.acpi_scope.format_acpi_path(existing_device)
+                    external_devices.append(device_path)
+                    device_content = """
+        If ([[Condition]])
+        {
+            If (CondRefOf ([[DevicePath]]))
+            {
+                Scope ([[DevicePath]])
+                {
+                    [[ExistingDevices]]
+                }
+            }
+            Else
+            {
+                [[MissingDevices]]
+            }
+        }""".replace("[[Condition]]", condition).replace("[[DevicePath]]", device_path) \
+            .replace("[[ExistingDevices]]", add_devices(existing_device, children)) \
+            .replace("[[MissingDevices]]", device_content)
+                devices_content += device_content
+
+            return devices_content
+
+        scope_content = ""
+        for parent, devices in bridges.items():
+            device_path = self.acpi_scope.format_acpi_path(parent)
+            external_devices.append(device_path)
+            scope_content += """
+    Scope ([[DevicePath]])
+    {
+        [[Devices]]
+    }""".replace("[[DevicePath]]", device_path).replace("[[Devices]]", add_devices(parent, devices))
+
+        ssdt_content = """
+DefinitionBlock ("", "SSDT", 2, "ZPSS", "Bridge", 0x00000000)
+{"""
+        for device_path in external_devices:
+            ssdt_content += """
+    External ([[DevicePath]], DeviceObj)""".replace("[[DevicePath]]", device_path)
+        ssdt_content += scope_content + "\n}"
+
+        return self.add_ssdt(ssdt_name, ssdt_content)
+
     def disable_unsupported_device(self):
         results = {
             "Add": []
@@ -1854,8 +1916,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "[[ALSName]]", 0x00000000)
             if not device_props.get("Bus Type", "PCI") == "PCI" or not device_props.get("ACPI Path"):
                 continue
 
-            ssdt_name = None
-            if "GPU" in device_name and device_props.get("Device Type") != "Integrated GPU":
+            if "GPU:" in device_name and device_props.get("Device Type") != "Integrated GPU":
                 ssdt_name = "SSDT-Disable_GPU_{}".format(device_props.get("ACPI Path").split(".")[2])
                 target_device = device_props.get("ACPI Path")
 
@@ -1873,8 +1934,6 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "[[ALSName]]", 0x00000000)
                 if off_method_found:
                     ps3_method_found = False
 
-                device_props["Disabled"] = True
-                
                 ssdt_content = """
 DefinitionBlock ("", "SSDT", 2, "ZPSS", "DGPU", 0x00000000)
 {"""
@@ -1944,96 +2003,12 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "DGPU", 0x00000000)
         
                 ssdt_content += """\n        }\n    }\n}"""
 
-            elif "Network" in device_name and device_props.get("Bus Type") == "PCI":
-                ssdt_name = "SSDT-Disable_Network_{}".format(device_props.get("ACPI Path").split(".")[2])
-                ssdt_content = """
-DefinitionBlock ("", "SSDT", 2, "ZPSS", "DNET", 0x00000000)
-{
-    External ([[DevicePath]], DeviceObj)
-
-    Method ([[DevicePath]]._DSM, 4, NotSerialized)  // _DSM: Device-Specific Method
-    {
-        If ((!Arg2 || (_OSI ("Darwin") == Zero)))
-        {
-            Return (Buffer (One)
-            {
-                 0x03                                             // .
-            })
-        }
-
-        Return (Package (0x0A)
-        {
-            "name", 
-            Buffer (0x09)
-            {
-                "#network"
-            }, 
-
-            "IOName", 
-            "#display", 
-            "class-code", 
-            Buffer (0x04)
-            {
-                 0xFF, 0xFF, 0xFF, 0xFF                           // ....
-            }, 
-
-            "vendor-id", 
-            Buffer (0x04)
-            {
-                 0xFF, 0xFF, 0x00, 0x00                           // ....
-            }, 
-
-            "device-id", 
-            Buffer (0x04)
-            {
-                 0xFF, 0xFF, 0x00, 0x00                           // ....
-            }
-        })
-    }
-}
-"""
-            elif "Storage" in device_name:
-                ssdt_name = "SSDT-Disable_NVMe_{}".format(device_props.get("ACPI Path").split(".")[-2])
-                ssdt_content = """
-DefinitionBlock ("", "SSDT", 2, "ZPSS", "DNVMe", 0x00000000)
-{
-    External ([[DevicePath]], DeviceObj)
-
-    Method ([[DevicePath]]._DSM, 4, NotSerialized)  // _DSM: Device-Specific Method
-    {
-        If (_OSI ("Darwin"))
-        {
-            If (!Arg2)
-            {
-                Return (Buffer (One)
-                {
-                     0x03                                             // .
-                })
-            }
-
-            Return (Package (0x02)
-            {
-                "class-code", 
-                Buffer (0x04)
-                {
-                     0xFF, 0x08, 0x01, 0x00                           // ....
-                }
-            })
-        }
-    }
-}
-"""
-
-            if ssdt_name:
                 ssdt_content = ssdt_content.replace("[[DevicePath]]", device_props.get("ACPI Path"))
                 
-                results["Add"].append(
-                    {
-                        "Comment": ssdt_name + ".aml",
-                        "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                        "Path": ssdt_name + ".aml"
-                    }
-                )
+                acpi_load = self.add_ssdt(ssdt_name, ssdt_content)
+                if acpi_load:
+                    device_props["Disabled"] = True
+                    results["Add"].extend(acpi_load["Add"])
 
         return results
   
@@ -2204,16 +2179,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "PNLF", 0x00000000)
         if integrated_gpu.get("ACPI Path"):
             ssdt_content = ssdt_content.replace("[[DevicePath]]", integrated_gpu.get("ACPI Path"))   
         
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-            "Patch": patches
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content, patches)
 
     def enable_gpio_device(self):
         try:
@@ -2248,16 +2214,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "GPI0", 0x00000000)
     .replace("[[STAType]]", sta.get("sta_type","MethodObj")) \
     .replace("[[XSTA]]", "{}.XSTA{}".format(gpio_device," ()" if sta.get("sta_type","MethodObj") == "MethodObj" else "") if sta else "0x0F")
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-            "Patch": sta.get("patches", [])
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content, sta.get("patches", []))
     
     def enable_nvram_support(self):
         if not self.lpc_bus_device:
@@ -2322,15 +2279,7 @@ DefinitionBlock ("", "SSDT", 2, "ACDT", "PMCR", 0x00001000)
     }
 }""".replace("[[LPCPath]]", self.lpc_bus_device)
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content)
 
     def fix_hp_005_post_error(self):
         if binascii.unhexlify("4701700070000108") in self.dsdt.get("raw"):
@@ -2506,16 +2455,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "RtcRange", 0x00000000)
     }
 }""".replace("[[device_path]]", new_rtc_device)
                 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-            "Patch": patches
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content, patches)
 
     def instant_wake_fix(self):
         ssdt_name = "SSDT-PRW"
@@ -2627,16 +2567,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "_PRW", 0x00000000)
         ssdt_content += "\n}"
 
         if gprw_method or uprw_method or uswe_object or wole_object:
-            return {
-                "Add": [
-                    {
-                        "Comment": ssdt_name + ".aml",
-                        "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                        "Path": ssdt_name + ".aml"
-                    }
-                ],
-                "Patch": patches
-            }
+            return self.add_ssdt(ssdt_name, ssdt_content, patches)
 
     def fix_uncore_bridge(self):
         unc0_device = self.acpi.get_device_paths("UNC0", self.dsdt)
@@ -2681,15 +2612,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "UNC", 0x00000000)
     }
 }"""
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ]
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content)
 
     def operating_system_patch(self):
         ssdt_name = "SSDT-XOSI"
@@ -2743,16 +2666,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "XOSI", 0x00001000)
             "Replace": "584F5349"
         })
         
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-            "Patch": patches
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content, patches)
 
     def surface_laptop_special_patch(self):
         ssdt_name = "SSDT-SURFACE"
@@ -2874,15 +2788,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "SURFACE", 0x00001000)
 }
 """ 
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ]
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content)
 
     def find_line_start(self, text, index):
         current_idx = index
@@ -2980,7 +2886,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "SURFACE", 0x00001000)
         except (ValueError, IndexError) as e:
             return fields, start_idx + 1
 
-    def battery_status_patch(self):
+    def needs_ec_enabler(self):
         if not self.dsdt:
             return False
 
@@ -3027,6 +2933,117 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "SURFACE", 0x00001000)
             "TableSignature": table_data["signature"]
         }
 
+    def _alib_package(self, table, line, opcode):
+        _, index, _ = self.acpi.find_next_hex(line, table=table)
+        raw = table["raw"]
+        start = int(table["lines"][index].split(":")[0], 16) if index >= 0 else 0
+
+        if start < 36 or raw[start:start + 1] != opcode:
+            raise acpi_scope.UnsupportedScopeError("Unexpected AML opcode")
+
+        end, width = self.acpi_scope.parse_pkg_length(raw, start + 1, len(raw))
+
+        return start, end, width
+
+    def _alib_thermal(self, table, line, scope):
+        loop_lines = [i for i, text in enumerate(scope, line) if text.strip().startswith("While (")]
+        read_lines = [i for i, text in enumerate(scope, line) if re.match(r"\s*If \(LEqual \(Local\d, 0x30\)\)", text)]
+        if len(loop_lines) != 1 or len(read_lines) != 1 or sum("Return (" in text for text in scope) != 1:
+            return
+
+        branch = " ".join(x.strip() for x in self.acpi.get_scope(read_lines[0], table=table) if x.strip())
+        result = re.search(r"Acquire \(\\_SB\.(\w{4}), 0xFFFF\) .*Buffer \(0x08\)\{\}, Local([0-7])\)", branch)
+        if not result:
+            return
+        name, local = result.groups()
+        if len(self.acpi.get_path_of_type("Mutex", "\\_SB." + name, table=table)) != 1:
+            return
+
+        start, end, _ = self._alib_package(table, line, b"\x14")
+        loop, loop_end, loop_width = self._alib_package(table, loop_lines[0], b"\xa2")
+        read, read_end, read_width = self._alib_package(table, read_lines[0], b"\xa0")
+        if not start < loop < read < read_end <= loop_end == end:
+            return
+
+        method = table["raw"][start:end]
+        mutex = name.encode()
+        release = b"\x5b\x27\\._SB_" + mutex
+        tail = release + bytes([0xA4, 0x60 + int(local)])
+        unlock = read_end - start - len(tail)
+        if unlock <= read - start or method.count(mutex) != 2 or not method.startswith(tail, unlock):
+            return
+
+        updated = bytearray(method)
+        for pos, stop, width in ((loop, end, loop_width), (read, read_end, read_width)):
+            offset = pos + 1 - start
+            length = stop - (pos + 1)
+            updated[offset:offset + width] = self.acpi_scope.encode_pkg_length(length - 2, width)
+
+        updated[unlock:unlock + len(release)] = b"\x5b\x27" + mutex + b"\xa3" * 4
+        yield start, end, bytes(updated) + b"\xa4\x00", "Fix AMD ALIB 0x0C power and thermal commands"
+
+    def _alib_edits(self, table, line):
+        raw = table["raw"]
+        for i, text in enumerate(self.acpi.get_scope(line, add_hex=True, table=table), line):
+            condition = text.strip()
+            thermal = condition == "If (LEqual (Arg0, 0x0C))"
+            if not thermal and condition not in ("If (LEqual (Arg0, One))", "If (LEqual (Arg0, 0x01))"):
+                continue
+
+            branch = " ".join(x.strip() for x in self.acpi.get_scope(i, table=table) if x.strip())
+            call = re.search(r"Store \((\w{4}) \((Local[0-7]|Arg1)\), (Local[0-7])\) "
+                             r"(?:\w{4} \(0x[\dA-F]+\) )?Return \(\3\) \}$", branch)
+            if not call:
+                continue
+
+            method, argument, local = call.groups()
+            paths = self.acpi.get_method_paths("\\_SB." + method, table=table)
+            if len(paths) != 1:
+                continue
+
+            target = paths[0][1]
+            scope = self.acpi.get_scope(target, add_hex=True, table=table)
+            if thermal:
+                if argument == "Arg1":
+                    yield from self._alib_thermal(table, target, scope)
+                continue
+
+            if argument == "Arg1" or any("Return (" in text for text in scope):
+                continue
+
+            start, end, _ = self._alib_package(table, i, b"\xa0")
+            source, destination = (0x60 + int(name[-1]) for name in (argument, local))
+            store = b"\x70" + method.encode() + bytes([source, destination])
+            pos = raw.find(store, start, end)
+            if (pos >= 0 and pos == raw.rfind(store, start, end) and
+                    raw[end - 2:end] == bytes([0xA4, destination])):
+                replace = store[1:-1] + b"\xa3\xa3" + raw[pos + len(store):end - 2] + b"\xa4\x00"
+                yield pos, end, replace, "Fix AMD ALIB 0x01 AC/DC notification"
+
+    def _alib_methods(self):
+        for table in self.acpi.acpi_tables.values():
+            if table["signature"] != b"SSDT":
+                continue
+            paths = self.acpi.get_method_paths(r"\_SB.ALIB", table=table)
+            if len(paths) == 1:
+                yield table, paths[0][1]
+
+    def fix_amd_alib(self):
+        patches = []
+        for table, line in self._alib_methods():
+            raw = table["raw"]
+            if sum(raw) % 256 or int.from_bytes(raw[4:8], "little") != len(raw):
+                continue
+
+            try:
+                others = (t["raw"] for t in self.acpi.acpi_tables.values() if t is not table)
+                patches.extend(self.acpi_scope.build_patches(raw, self._alib_edits(table, line), others))
+            except acpi_scope.UnsupportedScopeError as error:
+                print("Skipping ALIB in {}: {}".format(table["id"], error))
+
+        if patches:
+            return {"Patch": patches}
+
     def fix_apic_processor_id(self):
         self.apic = self.acpi.get_table_with_signature("APIC")
         new_apic = ""
@@ -3042,10 +3059,9 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "SURFACE", 0x00001000)
                 continue
 
             processor_index = -1
-            apic_length = len(self.apic.get("lines"))
+            apic_lines = self.apic["lines"].copy()
             skip_unknown_subtable = False
-            for index in range(apic_length):
-                line = self.apic.get("lines")[index]
+            for index, line in enumerate(apic_lines):
 
                 if "Unknown" in line:
                     skip_unknown_subtable = not skip_unknown_subtable
@@ -3056,30 +3072,22 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "SURFACE", 0x00001000)
 
                 if "Subtable Type" in line and "[Processor Local APIC]" in line:
                     processor_index += 1
-                    apic_processor_id = self.apic["lines"][index + 2][-2:]
+                    apic_processor_id = apic_lines[index + 2][-2:]
                     try:
                         processor_id = table.get("lines")[processors[processor_index][1]].split(", ")[1][2:]
                     except:
                         return
                     if processor_index == 0 and apic_processor_id == processor_id:
                         return
-                    self.apic["lines"][index + 2] = self.apic["lines"][index + 2][:-2] + processor_id
+                    apic_lines[index + 2] = apic_lines[index + 2][:-2] + processor_id
 
                 new_apic += line + "\n"
 
             if processor_index != -1:
-                return {
-                    "Add": [
-                        {
-                            "Comment": "APIC.aml",
-                            "Enabled": self.write_ssdt("APIC", new_apic),
-                            "Path": "APIC.aml"
-                        }
-                    ],
-                    "Delete": [
-                        self.dropping_the_table("APIC")
-                    ]
-                }
+                results = self.add_ssdt("APIC", new_apic)
+                if results:
+                    results["Delete"] = [self.dropping_the_table("APIC")]
+                return results
 
     def disable_usb_hub_devices(self):
         ssdt_name = "SSDT-USB-Reset"
@@ -3122,16 +3130,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "UsbReset", 0x00001000)
             
         ssdt_content += "\n}"
 
-        return {
-            "Add": [
-                {
-                    "Comment": ssdt_name + ".aml",
-                    "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                    "Path": ssdt_name + ".aml"
-                }
-            ],
-            "Patch": patches
-        }
+        return self.add_ssdt(ssdt_name, ssdt_content, patches)
     
     def return_thermal_zone(self):
         ssdt_name = "SSDT-WMIS"
@@ -3178,22 +3177,14 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
             if not wqbi_method:
                 continue
 
-            return {
-                "Add": [
-                    {
-                        "Comment": ssdt_name + ".aml",
-                        "Enabled": self.write_ssdt(ssdt_name, ssdt_content),
-                        "Path": ssdt_name + ".aml"
-                    }
-                ],
-                "Patch": [
-                    {
-                        "Comment": "WQBI to XQBI Rename",
-                        "Find": "5751424901",
-                        "Replace": "5851424901"
-                    }
-                ]
-            }
+            patches = [
+                {
+                    "Comment": "WQBI to XQBI Rename",
+                    "Find": "5751424901",
+                    "Replace": "5851424901"
+                }
+            ]
+            return self.add_ssdt(ssdt_name, ssdt_content, patches)
 
     def drop_cpu_tables(self):
         cpu_tables = ["CpuPm", "Cpu0Ist"]
@@ -3232,6 +3223,9 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
     def select_acpi_patches(self, hardware_report, disabled_devices):
         selected_patches = []
 
+        if any(self._alib_methods()):
+            selected_patches.append("ALIB")
+
         if  "Laptop" in hardware_report.get("Motherboard").get("Platform") and \
             "Integrated GPU" in list(hardware_report.get("GPU").items())[-1][-1].get("Device Type") and \
             not "SURFACE" in hardware_report.get("Motherboard").get("Name"):
@@ -3242,7 +3236,7 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
             selected_patches.append("APIC")
 
         for device_name, device_info in disabled_devices.items():
-            if "PCI" in device_info.get("Bus Type", "PCI"):
+            if "GPU:" in device_name and device_info.get("Bus Type", "PCI") == "PCI":
                 selected_patches.append("Disable Devices")
 
         selected_patches.append("FakeEC")
@@ -3300,7 +3294,6 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
         selected_patches.append("USBX")
         
         if "Laptop" in hardware_report.get("Motherboard").get("Platform"):
-            selected_patches.append("BATP")
             selected_patches.append("XOSI")
 
         for device_name, device_info in hardware_report.get("System Devices", {}).items():
